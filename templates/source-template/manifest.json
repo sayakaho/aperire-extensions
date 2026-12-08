@@ -1,0 +1,12 @@
+{
+  "id": "com.example.template",
+  "name": "Example Source",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "lang": "en",
+  "domains": [
+    "example.com"
+  ],
+  "description": "Starter template for an Aperire web novel extension.",
+  "homepageUrl": "https://example.com"
+}

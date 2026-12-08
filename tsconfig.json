@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022"],
+    "types": ["bun"],
+    "strict": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "noEmit": true,
+    "isolatedModules": true
+  },
+  "include": [
+    "sdk/src/**/*",
+    "sources/*/src/**/*",
+    "templates/*/src/**/*",
+    "scripts/**/*",
+    "build.ts",
+    "build.test.ts"
+  ],
+  "exclude": ["node_modules", "dist"]
+}

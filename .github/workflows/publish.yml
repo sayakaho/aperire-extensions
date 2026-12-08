@@ -1,0 +1,87 @@
+name: Publish Extensions
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-extensions
+  cancel-in-progress: false
+
+jobs:
+  publish-dist:
+    name: Build & Publish dist Branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: true
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+
+      - name: Typecheck, test, and build extensions
+        run: |
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun test
+          bun run build
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: dist
+
+      - name: Publish dist/ to orphan dist branch
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          WORK_DIR="${RUNNER_TEMP}/dist-branch"
+          rm -rf "$WORK_DIR"
+          mkdir -p "$WORK_DIR"
+          cp -R dist/. "$WORK_DIR/"
+
+          REMOTE_URL="$(git remote get-url origin)"
+          AUTH_HEADER="$(git config --get http.https://github.com/.extraheader || true)"
+
+          cd "$WORK_DIR"
+          git init -b dist
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "chore(dist): publish extension bundles from ${SOURCE_SHA:0:7}"
+
+          if [ -n "$AUTH_HEADER" ]; then
+            git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" push --force "$REMOTE_URL" HEAD:refs/heads/dist
+          else
+            git push --force "$REMOTE_URL" HEAD:refs/heads/dist
+          fi
+
+  deploy-pages:
+    name: Deploy GitHub Pages
+    needs: publish-dist
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
