@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { extname, join, resolve } from "node:path";
 import { EXTENSION_API_VERSION, type ExtensionManifest } from "./sdk/src/index";
 
 export interface BundledExtensionEntry extends ExtensionManifest {
@@ -108,6 +108,28 @@ export function validateManifest(raw: unknown, sourceLabel: string): ExtensionMa
     homepageUrl = obj.homepageUrl;
   }
 
+  let icon: string | undefined;
+  if (obj.icon !== undefined && obj.icon !== null && obj.icon !== "") {
+    if (typeof obj.icon !== "string") {
+      throw new Error(`${sourceLabel}: manifest.icon must be a string`);
+    }
+    const trimmedIcon = obj.icon.trim();
+    if (trimmedIcon.includes("://")) {
+      let parsedIcon: URL;
+      try {
+        parsedIcon = new URL(trimmedIcon);
+      } catch {
+        throw new Error(`${sourceLabel}: invalid manifest.icon "${trimmedIcon}"`);
+      }
+      if (parsedIcon.protocol !== "https:") {
+        throw new Error(`${sourceLabel}: manifest.icon URL must use https:// (got "${trimmedIcon}")`);
+      }
+    } else if (trimmedIcon.startsWith("/") || trimmedIcon.includes("..")) {
+      throw new Error(`${sourceLabel}: manifest.icon relative path must stay within source directory`);
+    }
+    icon = trimmedIcon;
+  }
+
   return {
     id,
     name,
@@ -117,6 +139,7 @@ export function validateManifest(raw: unknown, sourceLabel: string): ExtensionMa
     domains,
     description,
     ...(homepageUrl ? { homepageUrl } : {}),
+    ...(icon ? { icon } : {}),
   };
 }
 
@@ -390,8 +413,11 @@ export async function buildAll(options: BuildOptions = {}): Promise<RepositoryMa
     const bytes = await readFile(outFile);
     const sha256 = createHash("sha256").update(bytes).digest("hex");
 
+    const resolvedIcon = await bundleExtensionIcon(sourceDir, outDir, manifest);
+
     bundled.push({
       ...manifest,
+      ...(resolvedIcon ? { icon: resolvedIcon } : {}),
       entry: entryFile,
       sha256,
       sizeBytes: bytes.byteLength,
@@ -414,6 +440,42 @@ export async function buildAll(options: BuildOptions = {}): Promise<RepositoryMa
   await writeFile(join(outDir, "index.html"), renderLandingPage(repoManifest), "utf8");
 
   return repoManifest;
+}
+
+const ICON_CANDIDATES = ["icon.png", "icon.webp", "icon.jpg", "icon.jpeg", "icon.svg"];
+
+async function bundleExtensionIcon(
+  sourceDir: string,
+  outDir: string,
+  manifest: ExtensionManifest,
+): Promise<string | undefined> {
+  if (manifest.icon && manifest.icon.includes("://")) {
+    return manifest.icon;
+  }
+  const explicitRel = manifest.icon?.trim();
+  const candidates = explicitRel ? [explicitRel] : ICON_CANDIDATES;
+  for (const relPath of candidates) {
+    const absPath = resolve(sourceDir, relPath);
+    if (!absPath.startsWith(resolve(sourceDir))) {
+      throw new Error(`${sourceDir}: manifest.icon escapes source directory (${relPath})`);
+    }
+    try {
+      const info = await stat(absPath);
+      if (!info.isFile()) continue;
+    } catch {
+      if (explicitRel) {
+        throw new Error(`${sourceDir}: manifest.icon file not found (${relPath})`);
+      }
+      continue;
+    }
+    const ext = extname(absPath).toLowerCase() || ".png";
+    const iconsOutDir = join(outDir, "icons");
+    await mkdir(iconsOutDir, { recursive: true });
+    const iconFileName = `${manifest.id}${ext}`;
+    await copyFile(absPath, join(iconsOutDir, iconFileName));
+    return `icons/${iconFileName}`;
+  }
+  return undefined;
 }
 
 if (import.meta.main) {

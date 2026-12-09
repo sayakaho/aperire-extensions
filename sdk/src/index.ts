@@ -9,6 +9,7 @@ export interface ExtensionManifest {
   domains: string[];
   description: string;
   homepageUrl?: string;
+  icon?: string;
 }
 
 export type SemanticIcon =
@@ -21,7 +22,17 @@ export type SemanticIcon =
   | "award"
   | "warning"
   | "person"
-  | "tag";
+  | "tag"
+  | "tune"
+  | "language"
+  | "lock"
+  | "palette"
+  | "link"
+  | "dns"
+  | "bolt"
+  | "translate"
+  | "storage"
+  | "policy";
 
 export type BadgeTone = "default" | "accent" | "warning" | "award";
 
@@ -139,6 +150,114 @@ export interface ExtensionAuthSpec {
   collections: UserCollectionSpec[];
 }
 
+export interface SettingGroupSpec {
+  id: string;
+  label: string;
+  description?: string;
+}
+
+export type SettingSelectStyle = "dropdown" | "segmented" | "radio";
+
+interface SettingFieldBase {
+  key: string;
+  label: string;
+  description?: string;
+  group?: string;
+  icon?: SemanticIcon;
+}
+
+export type FormFieldSpec =
+  | {
+      type: "text";
+      key: string;
+      label: string;
+      placeholder?: string;
+      defaultValue?: string;
+      required?: boolean;
+    }
+  | {
+      type: "secret";
+      key: string;
+      label: string;
+      placeholder?: string;
+      required?: boolean;
+    }
+  | {
+      type: "number";
+      key: string;
+      label: string;
+      defaultValue?: number;
+      min?: number;
+      max?: number;
+      unit?: string;
+      placeholder?: string;
+      required?: boolean;
+    }
+  | {
+      type: "toggle";
+      key: string;
+      label: string;
+      defaultValue: boolean;
+    };
+
+export type SettingFieldSpec =
+  | (SettingFieldBase & {
+      type: "toggle";
+      defaultValue: boolean;
+    })
+  | (SettingFieldBase & {
+      type: "select";
+      options: FilterOption[];
+      defaultValue: string;
+      style?: SettingSelectStyle;
+    })
+  | (SettingFieldBase & {
+      type: "multi_select";
+      options: FilterOption[];
+      defaultValues?: string[];
+    })
+  | (SettingFieldBase & {
+      type: "slider";
+      defaultValue: number;
+      min: number;
+      max: number;
+      step?: number;
+      unit?: string;
+      minLabel?: string;
+      maxLabel?: string;
+    })
+  | (SettingFieldBase & {
+      type: "text";
+      placeholder?: string;
+      defaultValue?: string;
+    })
+  | (SettingFieldBase & {
+      type: "secret";
+      placeholder?: string;
+    })
+  | (SettingFieldBase & {
+      type: "number";
+      defaultValue?: number;
+      min?: number;
+      max?: number;
+      unit?: string;
+      placeholder?: string;
+    })
+  | (SettingFieldBase & {
+      type: "color";
+      defaultValue?: string;
+    })
+  | (SettingFieldBase & {
+      type: "info";
+      value?: string;
+      copyable?: boolean;
+    })
+  | (SettingFieldBase & {
+      type: "form";
+      fields: FormFieldSpec[];
+      confirmLabel?: string;
+    });
+
 export interface ExtensionCapabilities {
   feeds: FeedSpec[];
   searchFilters: FilterFieldSpec[];
@@ -147,6 +266,8 @@ export interface ExtensionCapabilities {
   supportsAuthorPage: boolean;
   supportsChapterPreview: boolean;
   auth?: ExtensionAuthSpec;
+  settings?: SettingFieldSpec[];
+  settingGroups?: SettingGroupSpec[];
 }
 
 export interface ExtensionAuthStatus {
@@ -299,6 +420,7 @@ export interface ExtensionPlugin {
   getChapterContent(workId: string, chapterId: string): Promise<RemoteChapterContent>;
   checkAuthStatus?(): Promise<ExtensionAuthStatus>;
   getUserCollection?(collectionId: string, page: number): Promise<PagedResult<RemoteWorkSummary>>;
+  onSettingsChanged?(changedKeys: string[]): Promise<void> | void;
 }
 
 export interface HostHttpRequest {
@@ -330,6 +452,8 @@ export interface AperireHostBridge {
   htmlCleanChapter(html: string): string;
   storageGet(key: string): string | null;
   storageSet(key: string, value: string | null): void;
+  getSetting(key: string): string | null;
+  getSettings(): Record<string, string>;
   log(level: "debug" | "info" | "warn" | "error", message: string): void;
 }
 
@@ -340,6 +464,8 @@ interface NativeBridge {
   htmlCleanChapter(html: string): string;
   storageGet(key: string): string | null;
   storageSet(key: string, value: string | null): void;
+  getSetting?(key: string): string | null;
+  getSettings?(): string;
   log(level: string, message: string): void;
 }
 
@@ -386,6 +512,23 @@ export const host: AperireHostBridge = {
 
   storageSet(key: string, value: string | null): void {
     globalThis.__aperireBridge?.storageSet(key, value);
+  },
+
+  getSetting(key: string): string | null {
+    return globalThis.__aperireBridge?.getSetting?.(key) ?? null;
+  },
+
+  getSettings(): Record<string, string> {
+    const raw = globalThis.__aperireBridge?.getSettings?.();
+    if (!raw) return {};
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as Record<string, string>)
+        : {};
+    } catch {
+      return {};
+    }
   },
 
   log(level: "debug" | "info" | "warn" | "error", message: string): void {
@@ -450,6 +593,16 @@ export function defineExtension(plugin: ExtensionPlugin): ExtensionPlugin {
             )
           : { items: [], page: Number(payload.page ?? 1), hasNextPage: false };
         break;
+      case "onSettingsChanged": {
+        const changedKeys = Array.isArray(payload.changedKeys)
+          ? payload.changedKeys.map((item) => String(item))
+          : [];
+        if (plugin.onSettingsChanged) {
+          await plugin.onSettingsChanged(changedKeys);
+        }
+        result = null;
+        break;
+      }
       default:
         throw new Error(`Unknown extension method: ${method}`);
     }
