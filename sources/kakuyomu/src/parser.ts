@@ -837,6 +837,7 @@ export interface KakuyomuSearchDynamicOptions {
   kw_story: FilterOptionGroup[];
   kw_misc: FilterOptionGroup[];
   contest: FilterOptionGroup[];
+  contestCategories: Record<string, FilterOptionGroup[]>;
 }
 
 function parseRecommendedKeywordSections(
@@ -875,8 +876,33 @@ function parseRecommendedKeywordSections(
   return groups;
 }
 
-function parseContestOptions(apollo: JsonRecord, rootQuery: JsonRecord): FilterOptionGroup[] {
+function parseContestCategoryOptions(
+  apollo: JsonRecord,
+  rawCategories: unknown,
+): FilterOption[] {
+  const parsed: Array<{ num: number; label: string }> = [];
+  const seen = new Set<number>();
+  for (const rawCat of asArray(rawCategories)) {
+    const cat = resolveRef(apollo, rawCat);
+    if (!cat) continue;
+    const num = asNumber(cat.number);
+    const label = asString(cat.name) ?? asString(cat.title);
+    if (num === undefined || !Number.isInteger(num) || num <= 0 || !label || seen.has(num)) {
+      continue;
+    }
+    seen.add(num);
+    parsed.push({ num, label });
+  }
+  parsed.sort((a, b) => a.num - b.num);
+  return parsed.map((item) => ({ value: String(item.num), label: item.label }));
+}
+
+function parseContestData(
+  apollo: JsonRecord,
+  rootQuery: JsonRecord,
+): { contest: FilterOptionGroup[]; contestCategories: Record<string, FilterOptionGroup[]> } {
   const options: FilterOption[] = [];
+  const contestCategories: Record<string, FilterOptionGroup[]> = {};
   const seen = new Set<string>();
 
   const appendContest = (rawNode: unknown) => {
@@ -886,7 +912,13 @@ function parseContestOptions(apollo: JsonRecord, rootQuery: JsonRecord): FilterO
     const label = asString(node.title) ?? asString(node.name);
     if (!value || !label || seen.has(value)) return;
     seen.add(value);
-    options.push({ value, label });
+    const categories = parseContestCategoryOptions(apollo, node.categories);
+    if (categories.length > 0) {
+      contestCategories[value] = [{ label, options: categories }];
+      options.push({ value, label, subtitle: `${categories.length}部門` });
+    } else {
+      options.push({ value, label });
+    }
   };
 
   for (const [key, val] of Object.entries(rootQuery)) {
@@ -906,7 +938,10 @@ function parseContestOptions(apollo: JsonRecord, rootQuery: JsonRecord): FilterO
     }
   }
 
-  return options.length > 0 ? [{ label: "コンテスト", options }] : [];
+  return {
+    contest: options.length > 0 ? [{ label: "コンテスト", options }] : [],
+    contestCategories,
+  };
 }
 
 export function parseSearchDynamicOptions(html: string): KakuyomuSearchDynamicOptions | null {
@@ -927,7 +962,7 @@ export function parseSearchDynamicOptions(html: string): KakuyomuSearchDynamicOp
     apollo,
     rootQuery.miscRecommendedKeywordSections,
   );
-  const contest = parseContestOptions(apollo, rootQuery);
+  const { contest, contestCategories } = parseContestData(apollo, rootQuery);
 
   if (
     kw_character.length === 0 &&
@@ -938,7 +973,7 @@ export function parseSearchDynamicOptions(html: string): KakuyomuSearchDynamicOp
     return null;
   }
 
-  return { kw_character, kw_story, kw_misc, contest };
+  return { kw_character, kw_story, kw_misc, contest, contestCategories };
 }
 
 export function parseAuthStatus(

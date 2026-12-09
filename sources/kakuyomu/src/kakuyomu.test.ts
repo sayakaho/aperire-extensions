@@ -608,7 +608,12 @@ describe("Kakuyomu extension", () => {
       query: "図書館",
       page: 1,
       filters: {
-        select: { order: "POPULAR", status: "COMPLETED", contest: "kakuyomu-web-novel-10" },
+        select: {
+          order: "POPULAR",
+          status: "COMPLETED",
+          contest: "kakuyomu-web-novel-10",
+          contest_category: "2",
+        },
         include: {
           genres: ["FANTASY", "MYSTERY"],
           kw_character: ["女主人公"],
@@ -647,6 +652,37 @@ describe("Kakuyomu extension", () => {
     expect(parsedUrl.searchParams.get("last_episode_published_date_start")).toBe("2026-01-01");
     expect(parsedUrl.searchParams.get("last_episode_published_date_end")).toBe("2026-03-01");
     expect(parsedUrl.searchParams.get("contest_path_segment")).toBe("kakuyomu-web-novel-10");
+    expect(parsedUrl.searchParams.get("contest_category_number")).toBe("2");
+
+    // Orphan contest_category without contest must not be sent.
+    await kakuyomu.search({
+      query: "図書館",
+      page: 1,
+      filters: { select: { contest_category: "2" } },
+    });
+    const orphanUrl = new URL(lastFetchedUrl);
+    expect(orphanUrl.searchParams.get("contest_path_segment")).toBeNull();
+    expect(orphanUrl.searchParams.get("contest_category_number")).toBeNull();
+
+    // Single tag with leading '#' routes directly to /tags/{tag}.
+    await kakuyomu.search({
+      query: "",
+      page: 1,
+      filters: { text: { tag: "#異世界転生" } },
+    });
+    expect(lastFetchedUrl).toBe(
+      `https://kakuyomu.jp/tags/${encodeURIComponent("異世界転生")}`,
+    );
+
+    // Multi-tag input splits whitespace/fullwidth-space/comma and deduplicates.
+    await kakuyomu.search({
+      query: "",
+      page: 1,
+      filters: { text: { tag: "#異世界転生　チート, 異世界転生" } },
+    });
+    const multiTagUrl = new URL(lastFetchedUrl);
+    expect(multiTagUrl.pathname).toBe("/search");
+    expect(multiTagUrl.searchParams.get("q")).toBe("#異世界転生 #チート");
 
     const dispatched = await globalThis.__aperireDispatch!(
       "matchUrl",
@@ -655,12 +691,32 @@ describe("Kakuyomu extension", () => {
     expect(JSON.parse(dispatched)).toEqual({ type: "work", workId: SAMPLE_WORK_ID });
   });
 
-  test("exposes bar-only ranking filters and lazy-loads dynamic recommended keywords and contests", async () => {
+  test("exposes bar-only ranking filters, grouped search conditions, and cascading contest categories", async () => {
     const caps = kakuyomu.getCapabilities();
     const ranking = caps.feeds.find((f) => f.id === "rankings")!;
     expect(ranking.filters.every((f) => f.placement === "bar")).toBe(true);
     expect(ranking.filters[0].role).toBe("sort");
     expect(caps.searchFilterGroups?.map((g) => g.id)).toEqual(["core", "keywords", "detail"]);
+
+    const statusField = caps.searchFilters.find((f) => f.key === "status");
+    expect(statusField?.placement).toBe("both");
+
+    const conditionsField = caps.searchFilters.find((f) => f.key === "conditions");
+    expect(conditionsField?.type).toBe("multi");
+    if (conditionsField?.type === "multi") {
+      expect(conditionsField.optionGroups?.map((g) => g.label)).toEqual([
+        "描写・内容",
+        "作品特徴",
+        "マイ記録（要ログイン）",
+      ]);
+    }
+
+    const contestCategoryField = caps.searchFilters.find((f) => f.key === "contest_category");
+    expect(contestCategoryField).toMatchObject({
+      type: "select",
+      dynamicOptions: true,
+      dependsOn: ["contest"],
+    });
 
     const searchPageData = {
       props: {
@@ -670,12 +726,31 @@ describe("Kakuyomu extension", () => {
               characterRecommendedKeywordSections: [{ __ref: "Sec:c1" }],
               storyRecommendedKeywordSections: [{ __ref: "Sec:s1" }],
               miscRecommendedKeywordSections: [{ __ref: "Sec:m1" }],
-              'contests({"first":20})': { nodes: [{ __ref: "Contest:k10" }] },
+              'contests({"first":20})': {
+                nodes: [{ __ref: "Contest:k10" }, { __ref: "Contest:es26" }],
+              },
             },
             "Sec:c1": { name: "年齢・性別", keywords: ["女主人公", "男主人公"] },
             "Sec:s1": { name: "展開", keywords: ["追放", "ハッピーエンド"] },
             "Sec:m1": { name: "形式", keywords: ["時代小説"] },
-            "Contest:k10": { pathSegment: "kakuyomu-web-novel-10", title: "カクヨムコン10" },
+            "Contest:k10": {
+              pathSegment: "kakuyomu-web-novel-10",
+              title: "カクヨムコン10",
+              categories: [
+                { __ref: "ContestCategory:k10-2" },
+                { __typename: "ContestCategory", number: 1, name: "エンタメ総合" },
+              ],
+            },
+            "ContestCategory:k10-2": {
+              __typename: "ContestCategory",
+              number: 2,
+              name: "恋愛・溺愛",
+            },
+            "Contest:es26": {
+              pathSegment: "earthstar_2026",
+              title: "アース・スター大賞",
+              categories: [],
+            },
           },
         },
       },
@@ -705,7 +780,39 @@ describe("Kakuyomu extension", () => {
     expect(JSON.parse(contestRaw)).toEqual([
       {
         label: "コンテスト",
-        options: [{ value: "kakuyomu-web-novel-10", label: "カクヨムコン10" }],
+        options: [
+          { value: "kakuyomu-web-novel-10", label: "カクヨムコン10", subtitle: "2部門" },
+          { value: "earthstar_2026", label: "アース・スター大賞" },
+        ],
+      },
+    ]);
+
+    // No contest selected -> empty category list.
+    expect(await kakuyomu.getFilterOptions!("search", "contest_category")).toEqual([]);
+
+    // Contest without categories -> empty category list.
+    expect(
+      await kakuyomu.getFilterOptions!("search", "contest_category", {
+        filters: { select: { contest: "earthstar_2026" } },
+      }),
+    ).toEqual([]);
+
+    // Contest with categories -> sorted by category number via __aperireDispatch context.
+    const contestCatRaw = await globalThis.__aperireDispatch!(
+      "getFilterOptions",
+      JSON.stringify({
+        scope: "search",
+        fieldKey: "contest_category",
+        filters: { select: { contest: "kakuyomu-web-novel-10" } },
+      }),
+    );
+    expect(JSON.parse(contestCatRaw)).toEqual([
+      {
+        label: "カクヨムコン10",
+        options: [
+          { value: "1", label: "エンタメ総合" },
+          { value: "2", label: "恋愛・溺愛" },
+        ],
       },
     ]);
   });

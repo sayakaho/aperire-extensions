@@ -11,6 +11,7 @@ import {
   type FilterFieldSpec,
   type FilterGroupSpec,
   type FilterOptionGroup,
+  type FilterOptionsContext,
   type MatchedTarget,
   type PagedResult,
   type RangeFilterValue,
@@ -120,16 +121,31 @@ const DATE_RANGE_PRESETS = [
   { value: "1years", label: "1年以内" },
 ];
 
-const WORK_CONDITION_OPTIONS = [
-  { value: "CRUEL", label: "残酷描写有り" },
-  { value: "VIOLENT", label: "暴力描写有り" },
-  { value: "SEXUAL", label: "性描写有り" },
-  { value: "FOLLOWING", label: "フォロー中の小説" },
-  { value: "FEATURE", label: "特集ピックアップ" },
-  { value: "NEXT", label: "ネクスト掲載" },
-  { value: "HAS_PUBLICATION", label: "書籍化・メディアミックス" },
-  { value: "CONTEST_AWARDED", label: "コンテスト受賞" },
-  { value: "READ", label: "閲覧した小説" },
+const WORK_CONDITION_GROUPS: FilterOptionGroup[] = [
+  {
+    label: "描写・内容",
+    options: [
+      { value: "CRUEL", label: "残酷描写有り" },
+      { value: "VIOLENT", label: "暴力描写有り" },
+      { value: "SEXUAL", label: "性描写有り" },
+    ],
+  },
+  {
+    label: "作品特徴",
+    options: [
+      { value: "HAS_PUBLICATION", label: "書籍化・メディアミックス" },
+      { value: "CONTEST_AWARDED", label: "コンテスト受賞" },
+      { value: "FEATURE", label: "特集ピックアップ" },
+      { value: "NEXT", label: "ネクスト掲載" },
+    ],
+  },
+  {
+    label: "マイ記録（要ログイン）",
+    options: [
+      { value: "FOLLOWING", label: "フォロー中の小説" },
+      { value: "READ", label: "閲覧した小説" },
+    ],
+  },
 ];
 
 const RANKING_FILTERS: FilterFieldSpec[] = [
@@ -194,7 +210,7 @@ const SEARCH_FILTERS: FilterFieldSpec[] = [
     options: SEARCH_STATUS_OPTIONS,
     defaultValue: "all",
     group: "core",
-    placement: "sheet",
+    placement: "both",
   },
   {
     type: "multi",
@@ -259,7 +275,7 @@ const SEARCH_FILTERS: FilterFieldSpec[] = [
     type: "multi",
     key: "conditions",
     label: "抽出・除外条件",
-    options: WORK_CONDITION_OPTIONS,
+    optionGroups: WORK_CONDITION_GROUPS,
     supportsExclude: true,
     group: "detail",
     placement: "sheet",
@@ -293,10 +309,21 @@ const SEARCH_FILTERS: FilterFieldSpec[] = [
     placement: "sheet",
   },
   {
+    type: "select",
+    key: "contest_category",
+    label: "コンテスト部門",
+    options: [],
+    defaultValue: "",
+    dynamicOptions: true,
+    dependsOn: ["contest"],
+    group: "detail",
+    placement: "sheet",
+  },
+  {
     type: "text",
     key: "tag",
     label: "タグ",
-    placeholder: "例: 異世界転生",
+    placeholder: "例: 異世界転生 チート（スペース区切り可）",
     group: "detail",
     placement: "sheet",
   },
@@ -360,7 +387,21 @@ async function fetchHtml(url: string): Promise<string> {
   return response.body;
 }
 
+function parseTagTerms(raw: string | undefined): string[] {
+  if (!raw) return [];
+  const terms: string[] = [];
+  const seen = new Set<string>();
+  for (const part of raw.split(/[\s\u3000,、]+/)) {
+    const cleaned = part.replace(/^#+/, "").trim();
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    terms.push(cleaned);
+  }
+  return terms;
+}
+
 function warmDynamicOptionsFromHtml(html: string): void {
+  if (cachedDynamicOptions) return;
   const parsed = parseSearchDynamicOptions(html);
   if (parsed) {
     cachedDynamicOptions = parsed;
@@ -440,7 +481,11 @@ const kakuyomuPlugin: ExtensionPlugin = {
     };
   },
 
-  async getFilterOptions(scope: string, fieldKey: string): Promise<FilterOptionGroup[]> {
+  async getFilterOptions(
+    scope: string,
+    fieldKey: string,
+    context?: FilterOptionsContext,
+  ): Promise<FilterOptionGroup[]> {
     if (scope !== "search") return [];
     const dynamic = await ensureDynamicOptions();
     if (!dynamic) return [];
@@ -453,6 +498,11 @@ const kakuyomuPlugin: ExtensionPlugin = {
         return dynamic.kw_misc;
       case "contest":
         return dynamic.contest;
+      case "contest_category": {
+        const contestSegment = context?.filters?.select?.contest?.trim();
+        if (!contestSegment) return [];
+        return dynamic.contestCategories[contestSegment] ?? [];
+      }
       default:
         return [];
     }
@@ -500,9 +550,12 @@ const kakuyomuPlugin: ExtensionPlugin = {
     const selectedGenres = include.genres ?? [];
     const includedConditions = include.conditions ?? [];
     const excludedConditions = exclude.conditions ?? [];
-    const explicitTag = textFilters.tag?.trim();
+    const explicitTags = parseTagTerms(textFilters.tag);
     const excludeWords = textFilters.exclude_q?.trim();
     const contestSegment = select.contest?.trim();
+    const contestCategoryNumber = contestSegment
+      ? select.contest_category?.trim() || undefined
+      : undefined;
     const status = select.status && select.status !== "all" ? select.status : undefined;
     const order =
       select.order && select.order !== "WEEKLY_RANKING" ? select.order : undefined;
@@ -520,11 +573,12 @@ const kakuyomuPlugin: ExtensionPlugin = {
         rangeFilters.review_point ||
         dateRangeFilters.published_date ||
         dateRangeFilters.updated_date ||
-        contestSegment,
+        contestSegment ||
+        contestCategoryNumber,
     );
 
-    if (explicitTag && !request.query.trim() && !hasAdditionalSearchFilters) {
-      const url = `${ORIGIN}/tags/${encodeURIComponent(explicitTag)}${buildQuery({
+    if (explicitTags.length === 1 && !request.query.trim() && !hasAdditionalSearchFilters) {
+      const url = `${ORIGIN}/tags/${encodeURIComponent(explicitTags[0])}${buildQuery({
         page: page > 1 ? String(page) : undefined,
       })}`;
       const html = await fetchHtml(url);
@@ -533,7 +587,7 @@ const kakuyomuPlugin: ExtensionPlugin = {
 
     const queryText = [
       request.query.trim(),
-      explicitTag ? `#${explicitTag}` : "",
+      ...explicitTags.map((tag) => `#${tag}`),
       ...includedKeywords,
     ]
       .filter((s) => s.length > 0)
@@ -554,6 +608,7 @@ const kakuyomuPlugin: ExtensionPlugin = {
       exclusion_conditions:
         excludedConditions.length > 0 ? excludedConditions.join(",") : undefined,
       contest_path_segment: contestSegment || undefined,
+      contest_category_number: contestCategoryNumber,
       page: page > 1 ? String(page) : undefined,
     };
 
