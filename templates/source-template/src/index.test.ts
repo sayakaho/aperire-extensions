@@ -347,11 +347,13 @@ describe("Example Source extension", () => {
     expect(detail.tags).toEqual([{ label: "Journey", filterKey: "tag", filterValue: "Journey" }]);
     expect(detail.extraSections).toEqual([{ title: "Author Note", body: "Updates every Friday." }]);
 
-    const toc = await plugin.getToc("w-101");
-    expect(toc).toHaveLength(3);
-    expect(toc[0]).toMatchObject({ id: "group:v1", isGroup: true, title: "Volume 1" });
-    expect(toc[1]).toMatchObject({ id: "c1", isGroup: false, wordCount: 2400, requiresAuth: false });
-    expect(toc[2]).toMatchObject({ id: "c2", isGroup: false, requiresAuth: true });
+    const tocPage = await plugin.getToc("w-101", 1);
+    expect(tocPage.page).toBe(1);
+    expect(tocPage.hasNextPage).toBe(false);
+    expect(tocPage.items).toHaveLength(3);
+    expect(tocPage.items[0]).toMatchObject({ id: "group:v1", isGroup: true, title: "Volume 1" });
+    expect(tocPage.items[1]).toMatchObject({ id: "c1", isGroup: false, wordCount: 2400, requiresAuth: false });
+    expect(tocPage.items[2]).toMatchObject({ id: "c2", isGroup: false, requiresAuth: true });
 
     const chapter = await plugin.getChapterContent("w-101", "c1");
     expect(chapter.title).toBe("Chapter 1: Departure");

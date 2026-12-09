@@ -225,9 +225,13 @@ const examplePlugin: ExtensionPlugin = {
     return parseWorkDetail(html, workId);
   },
 
-  async getToc(workId: string): Promise<RemoteTocNode[]> {
+  async getToc(workId: string, page: number): Promise<PagedResult<RemoteTocNode>> {
+    const safePage = Math.max(1, page || 1);
+    if (safePage > 1) {
+      return { items: [], page: safePage, hasNextPage: false };
+    }
     const html = await fetchHtml(`${ORIGIN}/works/${encodeURIComponent(workId)}`);
-    return parseToc(html, workId);
+    return { items: parseToc(html, workId), page: 1, hasNextPage: false };
   },
 
   async getChapterContent(workId: string, chapterId: string): Promise<RemoteChapterContent> {

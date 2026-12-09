@@ -577,11 +577,13 @@ describe("Kakuyomu extension", () => {
     expect(detail.badges.some((b) => b.tone === "award" && b.text === "カクヨムコン10")).toBe(true);
     expect(detail.tags.map((t) => t.label)).toEqual(["異世界", "図書館", "ダークファンタジー"]);
 
-    const toc = await kakuyomu.getToc(SAMPLE_WORK_ID);
-    expect(toc).toHaveLength(3);
-    expect(toc[0]).toMatchObject({ isGroup: true, title: "第一章 始まりの書庫" });
-    expect(toc[1]).toMatchObject({ id: "1001", isGroup: false, groupTitle: "第一章 始まりの書庫" });
-    expect(toc[2]).toMatchObject({ id: "1002", isGroup: false, wordCount: 3320 });
+    const tocPage = await kakuyomu.getToc(SAMPLE_WORK_ID, 1);
+    expect(tocPage.page).toBe(1);
+    expect(tocPage.hasNextPage).toBe(false);
+    expect(tocPage.items).toHaveLength(3);
+    expect(tocPage.items[0]).toMatchObject({ isGroup: true, title: "第一章 始まりの書庫" });
+    expect(tocPage.items[1]).toMatchObject({ id: "1001", isGroup: false, groupTitle: "第一章 始まりの書庫" });
+    expect(tocPage.items[2]).toMatchObject({ id: "1002", isGroup: false, wordCount: 3320 });
   });
 
   test("extracts chapter body preserving ruby and emphasisDots", async () => {

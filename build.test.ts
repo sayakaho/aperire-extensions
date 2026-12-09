@@ -56,6 +56,7 @@ describe("buildAll", () => {
       const kakuyomu = diskManifest.extensions.find((ext) => ext.id === "jp.kakuyomu");
       expect(kakuyomu).toBeDefined();
       expect(kakuyomu?.entry).toBe("jp.kakuyomu.js");
+      expect(kakuyomu?.icon).toMatch(/^data:image\/png;base64,/);
 
       const bundleBytes = await readFile(join(tempOut, kakuyomu!.entry));
       const actualHash = createHash("sha256").update(bundleBytes).digest("hex");

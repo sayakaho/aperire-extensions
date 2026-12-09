@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import { EXTENSION_API_VERSION, type ExtensionManifest } from "./sdk/src/index";
 
@@ -27,6 +27,8 @@ const EXTENSION_ID_PATTERN = /^[a-z0-9]+(?:\.[a-z0-9-]+)+$/;
 const SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const LANG_PATTERN = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
 const DOMAIN_PATTERN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const ICON_DATA_URI_PATTERN = /^data:image\/(?:png|webp|jpeg);base64,[A-Za-z0-9+/=]+$/;
+const MAX_ICON_BYTES = 64 * 1024;
 
 function parseArgValue(flag: string): string | undefined {
   const prefix = `${flag}=`;
@@ -114,18 +116,12 @@ export function validateManifest(raw: unknown, sourceLabel: string): ExtensionMa
       throw new Error(`${sourceLabel}: manifest.icon must be a string`);
     }
     const trimmedIcon = obj.icon.trim();
-    if (trimmedIcon.includes("://")) {
-      let parsedIcon: URL;
-      try {
-        parsedIcon = new URL(trimmedIcon);
-      } catch {
-        throw new Error(`${sourceLabel}: invalid manifest.icon "${trimmedIcon}"`);
+    if (trimmedIcon.startsWith("data:")) {
+      if (!ICON_DATA_URI_PATTERN.test(trimmedIcon)) {
+        throw new Error(`${sourceLabel}: manifest.icon must be a base64 png/webp/jpeg data URI`);
       }
-      if (parsedIcon.protocol !== "https:") {
-        throw new Error(`${sourceLabel}: manifest.icon URL must use https:// (got "${trimmedIcon}")`);
-      }
-    } else if (trimmedIcon.startsWith("/") || trimmedIcon.includes("..")) {
-      throw new Error(`${sourceLabel}: manifest.icon relative path must stay within source directory`);
+    } else if (trimmedIcon.includes("://") || trimmedIcon.startsWith("/") || trimmedIcon.includes("..")) {
+      throw new Error(`${sourceLabel}: manifest.icon must be a relative file path inside source directory or a base64 data URI`);
     }
     icon = trimmedIcon;
   }
@@ -413,7 +409,7 @@ export async function buildAll(options: BuildOptions = {}): Promise<RepositoryMa
     const bytes = await readFile(outFile);
     const sha256 = createHash("sha256").update(bytes).digest("hex");
 
-    const resolvedIcon = await bundleExtensionIcon(sourceDir, outDir, manifest);
+    const resolvedIcon = await bundleExtensionIcon(sourceDir, manifest);
 
     bundled.push({
       ...manifest,
@@ -442,18 +438,23 @@ export async function buildAll(options: BuildOptions = {}): Promise<RepositoryMa
   return repoManifest;
 }
 
-const ICON_CANDIDATES = ["icon.png", "icon.webp", "icon.jpg", "icon.jpeg", "icon.svg"];
+const ICON_CANDIDATES = ["icon.png", "icon.webp", "icon.jpg", "icon.jpeg"];
+const ICON_MIME_BY_EXT: Record<string, string> = {
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+};
 
 async function bundleExtensionIcon(
   sourceDir: string,
-  outDir: string,
   manifest: ExtensionManifest,
 ): Promise<string | undefined> {
-  if (manifest.icon && manifest.icon.includes("://")) {
-    return manifest.icon;
+  const explicit = manifest.icon?.trim();
+  if (explicit && explicit.startsWith("data:")) {
+    return explicit;
   }
-  const explicitRel = manifest.icon?.trim();
-  const candidates = explicitRel ? [explicitRel] : ICON_CANDIDATES;
+  const candidates = explicit ? [explicit] : ICON_CANDIDATES;
   for (const relPath of candidates) {
     const absPath = resolve(sourceDir, relPath);
     if (!absPath.startsWith(resolve(sourceDir))) {
@@ -463,17 +464,21 @@ async function bundleExtensionIcon(
       const info = await stat(absPath);
       if (!info.isFile()) continue;
     } catch {
-      if (explicitRel) {
+      if (explicit) {
         throw new Error(`${sourceDir}: manifest.icon file not found (${relPath})`);
       }
       continue;
     }
-    const ext = extname(absPath).toLowerCase() || ".png";
-    const iconsOutDir = join(outDir, "icons");
-    await mkdir(iconsOutDir, { recursive: true });
-    const iconFileName = `${manifest.id}${ext}`;
-    await copyFile(absPath, join(iconsOutDir, iconFileName));
-    return `icons/${iconFileName}`;
+    const ext = extname(absPath).toLowerCase();
+    const mime = ICON_MIME_BY_EXT[ext];
+    if (!mime) {
+      throw new Error(`${sourceDir}: unsupported manifest.icon format "${ext}" (expected png/webp/jpg/jpeg)`);
+    }
+    const bytes = await readFile(absPath);
+    if (bytes.byteLength > MAX_ICON_BYTES) {
+      throw new Error(`${sourceDir}: manifest.icon exceeds ${MAX_ICON_BYTES} bytes (${bytes.byteLength} bytes)`);
+    }
+    return `data:${mime};base64,${bytes.toString("base64")}`;
   }
   return undefined;
 }

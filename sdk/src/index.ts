@@ -91,6 +91,7 @@ interface FilterFieldBase {
   role?: FilterRole;
   placement?: FilterPlacement;
   group?: string;
+  dependsOn?: string[];
 }
 
 export type FilterFieldSpec =
@@ -100,6 +101,7 @@ export type FilterFieldSpec =
       optionGroups?: FilterOptionGroup[];
       defaultValue: string;
       dynamicOptions?: boolean;
+      remoteSearch?: boolean;
     })
   | (FilterFieldBase & {
       type: "multi";
@@ -107,6 +109,7 @@ export type FilterFieldSpec =
       optionGroups?: FilterOptionGroup[];
       supportsExclude?: boolean;
       dynamicOptions?: boolean;
+      remoteSearch?: boolean;
     })
   | (FilterFieldBase & {
       type: "range";
@@ -370,12 +373,14 @@ export interface RemoteAuthorProfile {
   webUrl: string;
   works: RemoteWorkSummary[];
   hasNextPage: boolean;
+  nextCursor?: string;
 }
 
 export interface PagedResult<T> {
   items: T[];
   page: number;
   hasNextPage: boolean;
+  nextCursor?: string;
 }
 
 export interface FilterValueMap {
@@ -388,15 +393,22 @@ export interface FilterValueMap {
   dateRange?: Record<string, DateRangeFilterValue>;
 }
 
+export interface FilterOptionsContext {
+  filters?: FilterValueMap;
+  query?: string;
+}
+
 export interface FeedRequest {
   feedId: string;
   page: number;
+  cursor?: string;
   filters?: FilterValueMap;
 }
 
 export interface SearchRequest {
   query: string;
   page: number;
+  cursor?: string;
   filters?: FilterValueMap;
 }
 
@@ -411,15 +423,23 @@ export interface ExtensionPlugin {
   readonly manifest: ExtensionManifest;
   matchUrl(url: string): MatchedTarget | null;
   getCapabilities(): ExtensionCapabilities;
-  getFilterOptions?(scope: string, fieldKey: string): Promise<FilterOptionGroup[]>;
+  getFilterOptions?(
+    scope: string,
+    fieldKey: string,
+    context?: FilterOptionsContext,
+  ): Promise<FilterOptionGroup[]>;
   getFeed(request: FeedRequest): Promise<PagedResult<RemoteWorkSummary>>;
   search(request: SearchRequest): Promise<PagedResult<RemoteWorkSummary>>;
-  getAuthor(authorId: string, page: number): Promise<RemoteAuthorProfile>;
+  getAuthor(authorId: string, page: number, cursor?: string): Promise<RemoteAuthorProfile>;
   getWorkDetail(workId: string): Promise<RemoteWorkDetail>;
-  getToc(workId: string): Promise<RemoteTocNode[]>;
+  getToc(workId: string, page: number, cursor?: string): Promise<PagedResult<RemoteTocNode>>;
   getChapterContent(workId: string, chapterId: string): Promise<RemoteChapterContent>;
   checkAuthStatus?(): Promise<ExtensionAuthStatus>;
-  getUserCollection?(collectionId: string, page: number): Promise<PagedResult<RemoteWorkSummary>>;
+  getUserCollection?(
+    collectionId: string,
+    page: number,
+    cursor?: string,
+  ): Promise<PagedResult<RemoteWorkSummary>>;
   onSettingsChanged?(changedKeys: string[]): Promise<void> | void;
 }
 
@@ -521,14 +541,7 @@ export const host: AperireHostBridge = {
   getSettings(): Record<string, string> {
     const raw = globalThis.__aperireBridge?.getSettings?.();
     if (!raw) return {};
-    try {
-      const parsed = JSON.parse(raw) as unknown;
-      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-        ? (parsed as Record<string, string>)
-        : {};
-    } catch {
-      return {};
-    }
+    return JSON.parse(raw) as Record<string, string>;
   },
 
   log(level: "debug" | "info" | "warn" | "error", message: string): void {
@@ -548,14 +561,20 @@ export function defineExtension(plugin: ExtensionPlugin): ExtensionPlugin {
       case "capabilities":
         result = plugin.getCapabilities();
         break;
-      case "getFilterOptions":
+      case "getFilterOptions": {
+        const context: FilterOptionsContext = {
+          filters: payload.filters as FilterValueMap | undefined,
+          query: typeof payload.query === "string" ? payload.query : undefined,
+        };
         result = plugin.getFilterOptions
           ? await plugin.getFilterOptions(
               String(payload.scope ?? "search"),
               String(payload.fieldKey ?? ""),
+              context,
             )
           : [];
         break;
+      }
       case "matchUrl":
         result = plugin.matchUrl(String(payload.url ?? ""));
         break;
@@ -566,13 +585,21 @@ export function defineExtension(plugin: ExtensionPlugin): ExtensionPlugin {
         result = await plugin.search(payload as unknown as SearchRequest);
         break;
       case "getAuthor":
-        result = await plugin.getAuthor(String(payload.authorId ?? ""), Number(payload.page ?? 1));
+        result = await plugin.getAuthor(
+          String(payload.authorId ?? ""),
+          Number(payload.page ?? 1),
+          typeof payload.cursor === "string" ? payload.cursor : undefined,
+        );
         break;
       case "getWorkDetail":
         result = await plugin.getWorkDetail(String(payload.workId ?? ""));
         break;
       case "getToc":
-        result = await plugin.getToc(String(payload.workId ?? ""));
+        result = await plugin.getToc(
+          String(payload.workId ?? ""),
+          Number(payload.page ?? 1),
+          typeof payload.cursor === "string" ? payload.cursor : undefined,
+        );
         break;
       case "getChapterContent":
         result = await plugin.getChapterContent(
@@ -590,14 +617,15 @@ export function defineExtension(plugin: ExtensionPlugin): ExtensionPlugin {
           ? await plugin.getUserCollection(
               String(payload.collectionId ?? ""),
               Number(payload.page ?? 1),
+              typeof payload.cursor === "string" ? payload.cursor : undefined,
             )
           : { items: [], page: Number(payload.page ?? 1), hasNextPage: false };
         break;
       case "onSettingsChanged": {
-        const changedKeys = Array.isArray(payload.changedKeys)
-          ? payload.changedKeys.map((item) => String(item))
-          : [];
         if (plugin.onSettingsChanged) {
+          const changedKeys = Array.isArray(payload.changedKeys)
+            ? payload.changedKeys.map(String)
+            : [];
           await plugin.onSettingsChanged(changedKeys);
         }
         result = null;
