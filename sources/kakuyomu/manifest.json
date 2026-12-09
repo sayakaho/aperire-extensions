@@ -1,12 +1,13 @@
 {
   "id": "jp.kakuyomu",
   "name": "カクヨム",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "apiVersion": 1,
   "lang": "ja",
   "domains": [
     "kakuyomu.jp"
   ],
   "description": "KADOKAWA Web小説サイト「カクヨム」のランキング・検索・作者ページ・フォロー中作品・連載追更に対応。",
-  "homepageUrl": "https://kakuyomu.jp"
+  "homepageUrl": "https://kakuyomu.jp",
+  "icon": "icon.png"
 }
