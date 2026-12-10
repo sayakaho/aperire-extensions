@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Aperire Extensions</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --chip-bg: #f1f5f9;
+      --code-bg: #f1f5f9;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1120;
+        --surface: #111827;
+        --border: #1f2937;
+        --text: #f8fafc;
+        --muted: #94a3b8;
+        --accent: #60a5fa;
+        --accent-hover: #3b82f6;
+        --chip-bg: #1e293b;
+        --code-bg: #1e293b;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      padding: 2.5rem 1.25rem;
+    }
+    main { max-width: 1024px; margin: 0 auto; }
+    h1 { margin: 0 0 0.4rem; font-size: 1.85rem; letter-spacing: -0.02em; }
+    .subtitle { margin: 0 0 1.75rem; color: var(--muted); }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+      margin-bottom: 1.5rem;
+    }
+    .url-label { font-size: 0.85rem; font-weight: 600; color: var(--muted); margin-bottom: 0.5rem; }
+    .url-row { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+    .url-input {
+      flex: 1 1 320px;
+      padding: 0.6rem 0.8rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--code-bg);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.9rem;
+    }
+    .copy-btn {
+      padding: 0.6rem 1rem;
+      border-radius: 8px;
+      border: 0;
+      background: var(--accent);
+      color: #ffffff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: var(--accent-hover); }
+    .hint { margin: 0.65rem 0 0; font-size: 0.85rem; color: var(--muted); }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    th, td { text-align: left; padding: 0.75rem 0.85rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+    tr:last-child td { border-bottom: 0; }
+    .name { font-weight: 600; }
+    .name a { color: var(--accent); text-decoration: none; }
+    .name a:hover { text-decoration: underline; }
+    .desc { font-size: 0.84rem; color: var(--muted); margin-top: 0.2rem; max-width: 340px; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.85em;
+      background: var(--code-bg);
+      padding: 0.15rem 0.4rem;
+      border-radius: 5px;
+    }
+    .chip, .badge {
+      display: inline-block;
+      background: var(--chip-bg);
+      padding: 0.15rem 0.5rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      white-space: nowrap;
+    }
+    footer { margin-top: 1.5rem; font-size: 0.82rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Aperire Extensions</h1>
+    <p class="subtitle">Aperire extension repository (Schema v1 · API v1 · 1 source)</p>
+
+    <section class="card">
+      <div class="url-label">Repository Manifest URL</div>
+      <div class="url-row">
+        <input id="manifest-url" class="url-input" type="text" readonly value="manifest.json" aria-label="Repository Manifest URL" />
+        <button id="copy-btn" class="copy-btn" type="button">Copy URL</button>
+      </div>
+      <p class="hint">In Aperire, open <strong>Settings &rarr; Extensions &rarr; Repositories</strong> and paste this URL.</p>
+    </section>
+
+    <section class="card">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Source</th>
+              <th>ID</th>
+              <th>Version</th>
+              <th>Lang</th>
+              <th>Domains</th>
+              <th>Size</th>
+              <th>SHA-256</th>
+            </tr>
+          </thead>
+          <tbody>
+        <tr>
+          <td><div class="name"><a href="https://kakuyomu.jp" target="_blank" rel="noopener noreferrer">カクヨム</a></div><div class="desc">KADOKAWA Web小説サイト「カクヨム」のランキング・検索・作者ページ・フォロー中作品・連載追更に対応。</div></td>
+          <td><code>jp.kakuyomu</code></td>
+          <td><code>v1.0.5</code></td>
+          <td><span class="badge">ja</span></td>
+          <td><span class="chip">kakuyomu.jp</span></td>
+          <td>29.2 KB</td>
+          <td><code title="a212271976ec302222ecb14c1ef3637cc5e33c508f97f62ca8677beee1474235">a212271976ec</code></td>
+        </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer>Direct file: <a href="manifest.json">manifest.json</a></footer>
+  </main>
+  <script>
+    (function () {
+      var input = document.getElementById("manifest-url");
+      var btn = document.getElementById("copy-btn");
+      var resolved = new URL("manifest.json", window.location.href).href;
+      input.value = resolved;
+      btn.addEventListener("click", function () {
+        navigator.clipboard.writeText(resolved).then(function () {
+          btn.textContent = "Copied";
+          setTimeout(function () { btn.textContent = "Copy URL"; }, 1800);
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
