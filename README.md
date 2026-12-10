@@ -4,12 +4,12 @@ Standalone source extension repository for **Aperire** (`apiVersion: 1`), built 
 
 ## Add This Repository in Aperire
 
-Open **Settings → Extensions → Repositories** in Aperire and add either published `manifest.json` URL (replace `<owner>` and `<repo>` with your GitHub repository):
+Open **Settings → Book Management → Extensions → Repositories** in Aperire and add either published `manifest.json` URL (for forks, replace `sayakaho/aperire-extensions` with your own repository):
 
 - **GitHub Pages (recommended)**:
-  `https://<owner>.github.io/<repo>/manifest.json`
+  `https://sayakaho.github.io/aperire-extensions/manifest.json`
 - **Raw `dist` branch**:
-  `https://raw.githubusercontent.com/<owner>/<repo>/dist/manifest.json`
+  `https://raw.githubusercontent.com/sayakaho/aperire-extensions/dist/manifest.json`
 
 ## Included Sources
 
